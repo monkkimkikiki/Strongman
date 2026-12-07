@@ -991,6 +991,21 @@ body.typing{padding-bottom:46vh}
   var LS = 'bulknote_v1', TK = 'bulknote_timer';
   var lsWarned = false;
   var selDate = today(), tab = 'log';
+  /* 보던 화면(탭·날짜·스크롤) 기억: 홈 버튼·다른 앱으로 나갔다가 돌아오거나, 시스템이 앱을 정리했다 다시 켜져도 같은 자리로 돌아온다. */
+  var VIEW_KEY = 'sanai_view_v1', viewSaveT = 0;
+  function saveView() {
+    try { localStorage.setItem(VIEW_KEY, JSON.stringify({ tab: tab, date: selDate, y: Math.round(window.scrollY || 0), t: Date.now() })); } catch (e) {}
+  }
+  function restoreView() {
+    try {
+      var v = JSON.parse(localStorage.getItem(VIEW_KEY) || 'null');
+      if (!v || !v.t || Date.now() - v.t > 12 * 3600 * 1000 || new Date(v.t).toDateString() !== new Date().toDateString()) return;   // 같은 날, 12시간 안일 때만
+      var tabs = $$('.tabs [data-tab]').map(function (b) { return b.getAttribute('data-tab'); });
+      if (/^\d{4}-\d\d-\d\d$/.test(v.date || '')) { selDate = v.date; calM = v.date.slice(0, 7); }
+      if (tabs.indexOf(v.tab) >= 0 && v.tab !== tab) setTab(v.tab); else renderAll();
+      if (v.y > 0) [60, 350, 900].forEach(function (ms) { setTimeout(function () { window.scrollTo(0, v.y); }, ms); });
+    } catch (e) {}
+  }
 
   function getDay(d) { return S.days[d] || EMPTY; }
   function pack(d) { return { sets: clone(d.sets), meals: clone(d.meals), weight: d.weight == null ? null : d.weight, sample: !!d.sample, routine: d.routine || '', routineId: d.routineId || '', workoutEndedAt: d.workoutEndedAt || null }; }
@@ -1049,7 +1064,7 @@ body.typing{padding-bottom:46vh}
     mode = 'local';
     var j = lsRead();
     if (j) { S.days = j.days || {}; S.settings = Object.assign(clone(DEF), j.settings || {}); }
-    S.loaded = true; fillSettings(); renderAll();
+    S.loaded = true; fillSettings(); renderAll(); restoreView();
   }
   function startCloud(db, id) {
     mode = 'cloud';
@@ -1279,7 +1294,6 @@ body.typing{padding-bottom:46vh}
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) {
       if (T.phase !== 'idle') lockOn();
-      if (tab === 'log' && selDate === today()) setTimeout(scrollToActiveExercise, 180);
     }
   });
   if (T.phase === 'rest') scheduleRestAlarm();
@@ -1291,7 +1305,9 @@ body.typing{padding-bottom:46vh}
     setTimeout(tickLoop, hid ? 1000 : (idle ? 800 : 250));
   }
   tickLoop();
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) saveView(); else tick(); });
+  window.addEventListener('pagehide', saveView);
+  window.addEventListener('scroll', function () { clearTimeout(viewSaveT); viewSaveT = setTimeout(saveView, 400); }, { passive: true });
 
   /* ---------- workout tab ---------- */
   function lastSession(ex, before) {
@@ -1490,8 +1506,9 @@ body.typing{padding-bottom:46vh}
 
   function renderBmFloat(gs, bookmarks) {
     var box = $('#bmFloat'); if (!box) return;
-    var html = (bookmarks || []).map(function (key) {
-      var m = gs.filter(function (g) { return g.key === key; })[0]; if (!m) return '';
+    var marked = bookmarks || [];
+    var html = gs.filter(function (g) { return marked.indexOf(g.key) >= 0; }).map(function (m) {
+      var key = m.key;
       var full = m.sets[0].ex, short = full.replace(/\s+/g, ''); if (short.length > 7) short = short.slice(0, 7) + '…';
       return '<button type="button" class="bm" data-bookmark-jump="' + esc(key) + '" title="' + esc(full) + '" aria-label="책갈피: ' + esc(full) + '(으)로 이동"><span>' + esc(short) + '</span></button>';
     }).join('');
@@ -3869,12 +3886,12 @@ body.typing{padding-bottom:46vh}
     if (tab === 'log') renderLog(); else if (tab === 'routine') renderRoutines(); else if (tab === 'stats') renderStats(); else if (tab === 'diet') renderDiet(); else if (tab === 'ai') renderCoach(); else renderSettings();
     if (!$('#calSheet').hidden) renderCal($('#calBody'));
   }
-  function setDate(d) { selDate = d; calM = d.slice(0, 7); hideTip(); renderAll(); }
+  function setDate(d) { selDate = d; calM = d.slice(0, 7); hideTip(); renderAll(); saveView(); }
   function setTab(name) {
     tab = name; hideTip();
     $$('.tabs [data-tab]').forEach(function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-tab') === name)); });
     $$('main > section').forEach(function (s) { s.hidden = s.id !== 'tab-' + name; });
-    renderAll(); window.scrollTo(0, 0);
+    renderAll(); window.scrollTo(0, 0); saveView();
   }
   $('.tabs').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) setTab(b.getAttribute('data-tab')); });
   /* 뒤로가기(안드로이드): 열린 창 → 입력칸 → 다른 탭이면 홈으로 → 홈에서 누르면 "한 번 더 누르면 꺼집니다" 안내,
@@ -3905,9 +3922,8 @@ body.typing{padding-bottom:46vh}
   $('#dateInput').addEventListener('change', function () { if (this.value) setDate(this.value); });
   var rz; window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(function () { if (tab === 'stats') renderWeight(); }, 150); });
 
-  window.restoreWorkoutPosition = function () {
-    if (tab === 'log' && selDate === today()) setTimeout(function () { scrollToActiveExercise('smooth'); }, 80);
-  };
+  /* 앱을 내렸다 다시 올릴 때는 보던 자리를 그대로 둔다(자동으로 현재 운동으로 튀지 않음). 알림·휴식바를 눌러 들어올 때만 openWorkoutFromWidget이 이동시킨다. */
+  window.restoreWorkoutPosition = function () {};
   window.openWorkoutFromWidget = function () {
     selDate = today();
     if (tab !== 'log') setTab('log'); else renderAll();

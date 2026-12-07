@@ -465,8 +465,16 @@ input[type=text],input[type=number],input[type=password],textarea{background:var
 
 /* 하단 운동 완료 바 */
 .wo-actions{margin-top:12px}
-.wo-actions{gap:6px;flex-wrap:nowrap}
-.wo-actions .btn{height:44px;font-size:13.5px;background:transparent;padding-inline:6px;white-space:nowrap;flex:1 1 0;min-width:0}
+.ordrow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.ordrow .on{flex:none;width:24px;text-align:center;font-family:var(--font-num);color:var(--ink3)}
+.ordrow .tx{flex:1;min-width:0}
+.ordrow .tx b{display:block;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ordrow .tx span{font-size:12px;color:var(--ink3)}
+.ordbtn{flex:none;width:44px;height:44px;border:1px solid var(--line2);border-radius:10px;background:var(--surface);color:var(--ink);font-size:16px;cursor:pointer}
+.ordbtn:disabled{opacity:.3;cursor:default}
+.ordbtn:active:not(:disabled){background:var(--accent-wash)}
+.wo-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.wo-actions .btn{height:44px;font-size:13.5px;background:transparent;padding-inline:6px;white-space:nowrap;flex:1 1 calc(50% - 3px);min-width:0}
 .finbar{display:flex;align-items:center;gap:12px;background:var(--surface2);border:1px solid var(--line);border-radius:16px;padding:12px 12px 12px 16px;margin-top:14px}
 .fin-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .fin-tx b{font-size:17px;font-weight:800;color:var(--ink)}
@@ -892,6 +900,18 @@ body.typing{padding-bottom:46vh}
     <div id="routinePreviewContent" class="tab"></div>
   </div>
   <div class="sheet-foot" id="routinePreviewActions"></div>
+</div>
+
+<div class="sheet" id="orderSheet" role="dialog" aria-modal="true" aria-labelledby="orderTitle" hidden>
+  <div class="sheet-in">
+    <div class="sheet-top">
+      <button type="button" class="chip" data-act="ord-close">완료</button>
+      <h2 id="orderTitle">운동 순서 바꾸기</h2>
+      <span class="spacer"></span>
+    </div>
+    <p class="note">▲▼를 누르면 바로 오늘 운동 순서에 반영되오. 다 옮기고 ‘완료’를 누르면 루틴에도 저장할지 묻겠소.</p>
+    <div id="orderList"></div>
+  </div>
 </div>
 
 <div class="sheet" id="routineSwap" role="dialog" aria-modal="true" aria-labelledby="routineSwapTitle" hidden>
@@ -1357,15 +1377,15 @@ body.typing{padding-bottom:46vh}
   $('#todayList').addEventListener('focusout', function () { setTimeout(function () { if (listDirty && !inRowFocus()) renderLog(); }, 0); });
 
   var askCb = null;
-  function askConfirm(msg, yesLabel, cb) {
+  function askConfirm(msg, yesLabel, cb, noLabel) {
     // WebView는 window.confirm을 막는 경우가 있어 앱 안 확인창을 쓴다.
-    $('#askMsg').textContent = msg; $('#askYes').textContent = yesLabel || '그리하오';
+    $('#askMsg').textContent = msg; $('#askYes').textContent = yesLabel || '그리하오'; $('#askModal [data-ask="no"]').textContent = noLabel || '취소';
     askCb = cb; $('#askModal').hidden = false; document.body.classList.add('noscroll');
     setTimeout(function () { var y = $('#askYes'); if (y) y.focus(); }, 0);
   }
   function askClose(yes) {
     var cb = askCb; askCb = null; $('#askModal').hidden = true;
-    if ($('#editor').hidden && $('#picker').hidden && $('#calSheet').hidden && $('#routineSwap').hidden && $('#routinePreview').hidden && $('#workoutTimeAdd').hidden) document.body.classList.remove('noscroll');
+    if ($('#editor').hidden && $('#picker').hidden && $('#calSheet').hidden && $('#routineSwap').hidden && $('#routinePreview').hidden && $('#workoutTimeAdd').hidden && $('#orderSheet').hidden) document.body.classList.remove('noscroll');
     if (yes && cb) cb();
   }
   document.addEventListener('click', function (e) {
@@ -1441,7 +1461,7 @@ body.typing{padding-bottom:46vh}
     var done = d.sets.filter(isDone), vol = done.reduce(function (a, s) { return a + s.w * s.r; }, 0), pct = done.length / d.sets.length * 100;
     head.innerHTML = '<div class="card"><div class="phead"><div class="ptitle-wrap"><svg class="wo-ico" viewBox="0 0 38 26" aria-hidden="true" stroke-width="2.6" stroke-linecap="round"><path d="M4 8v10M9 5v16M34 8v10M29 5v16M9 13h20"/></svg><div style="min-width:0"><div class="ptitle">' + esc(d.routine || (selDate === today() ? '오늘 운동' : fmtShort(selDate) + ' 운동')) + '</div><div class="psub">볼륨 ' + nf(vol) + 'kg 완료</div></div></div><div class="pnum">' + done.length + '<small> / ' + d.sets.length + '세트</small></div></div>' +
       '<div class="meter" role="meter" aria-label="완료한 세트" aria-valuemin="0" aria-valuemax="' + d.sets.length + '" aria-valuenow="' + done.length + '"><i style="width:' + pct.toFixed(1) + '%"></i></div></div>';
-    foot.innerHTML = '<div class="row wo-actions"><button type="button" class="btn" data-act="wo-add">종목 추가</button><button type="button" class="btn" data-act="wo-time-open">시간 운동 추가</button><button type="button" class="btn" data-act="wo-change">루틴 변경</button></div>' + (d.workoutEndedAt ? '<div class="notice" style="margin-top:10px">' + esc(fmtShort(selDate)) + ' 운동 종료 · 평가가 저장됐소</div><button type="button" class="btn" style="margin-top:8px" data-act="wo-review">운동 평가 다시 보기</button>' : '<div class="finbar"><div class="fin-tx"><b>오늘도 수고했소!</b><span>꾸준함이 진짜 근육을 만드오.</span></div><button type="button" class="btn primary" data-act="wo-finish">✓ 운동 완료</button></div>');
+    foot.innerHTML = '<div class="row wo-actions"><button type="button" class="btn" data-act="wo-add">종목 추가</button><button type="button" class="btn" data-act="wo-time-open">시간 운동 추가</button><button type="button" class="btn" data-act="wo-change">루틴 변경</button><button type="button" class="btn" data-act="wo-order">순서 바꾸기</button></div>' + (d.workoutEndedAt ? '<div class="notice" style="margin-top:10px">' + esc(fmtShort(selDate)) + ' 운동 종료 · 평가가 저장됐소</div><button type="button" class="btn" style="margin-top:8px" data-act="wo-review">운동 평가 다시 보기</button>' : '<div class="finbar"><div class="fin-tx"><b>오늘도 수고했소!</b><span>꾸준함이 진짜 근육을 만드오.</span></div><button type="button" class="btn primary" data-act="wo-finish">✓ 운동 완료</button></div>');
   }
 
   function restRowHtml(g, first) {
@@ -1757,6 +1777,60 @@ body.typing{padding-bottom:46vh}
     });
     if (ok) toast(added ? added + '종목을 추가했소' + (skipped ? ' (이미 있는 ' + skipped + '종목은 건너뜀)' : '') : '이미 있는 종목이오');
   }
+  /* ---------- 운동 중 순서 바꾸기: 바로 오늘 운동에 반영, 끝나면 루틴에도 저장할지 묻는다 ---------- */
+  var orderTouched = false;
+  function routineOfDay(d) {
+    var R = S.settings.routines || [];
+    return R.filter(function (r) { return d.routineId && r.id === d.routineId; })[0] || R.filter(function (r) { return d.routine && r.name === d.routine; })[0] || null;
+  }
+  function openOrder() { orderTouched = false; renderOrder(); sheetOpen($('#orderSheet')); }
+  function renderOrder() {
+    var d = getDay(selDate), gs = groupsOf(d);
+    $('#orderList').innerHTML = gs.map(function (g, i) {
+      var f = g.sets[0], dn = g.sets.filter(isDone).length, k = esc(g.key);
+      return '<div class="ordrow"><span class="on">' + (i + 1) + '</span><div class="tx"><b>' + esc(f.ex) + '</b><span>' + dn + '/' + g.sets.length + '세트' + (dn === g.sets.length ? ' · 완료' : '') + '</span></div>' +
+        '<button type="button" class="ordbtn" data-act="ord-up" data-key="' + k + '" aria-label="' + esc(f.ex) + ' 위로"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
+        '<button type="button" class="ordbtn" data-act="ord-down" data-key="' + k + '" aria-label="' + esc(f.ex) + ' 아래로"' + (i === gs.length - 1 ? ' disabled' : '') + '>▼</button></div>';
+    }).join('') || '<p class="note">오늘 종목이 없소.</p>';
+  }
+  function moveExercise(key, dir) {
+    var moved = false;
+    mutate(selDate, function (d) {
+      var gs = groupsOf(d), i = -1; gs.forEach(function (g, n) { if (g.key === key) i = n; });
+      var j = i + dir; if (i < 0 || j < 0 || j >= gs.length) return;
+      var t = gs[i]; gs[i] = gs[j]; gs[j] = t; moved = true;
+      d.sets = [].concat.apply([], gs.map(function (g) { return g.sets; }));
+    });
+    if (moved) orderTouched = true;
+    renderOrder();
+  }
+  function routineFromToday(d, r) {
+    var byEx = {}, have = {}, out;
+    r.items.forEach(function (it) { byEx[normEx(it.ex)] = it; });
+    out = groupsOf(d).map(function (g) {
+      if (byEx[g.key]) return byEx[g.key];
+      var f = g.sets[0], time = f.mode === 'time', o = { ex: f.ex, m: f.m, n: g.sets.length, r: time ? 0 : (f.r || 10), mode: time ? 'time' : 'reps' };
+      if (time) o.durationSec = f.targetSec || 60;
+      return o;
+    });
+    out.forEach(function (it) { have[normEx(it.ex)] = 1; });
+    r.items.forEach(function (it) { if (!have[normEx(it.ex)]) out.push(it); });   // 오늘 뺀 운동은 루틴에 그대로 둔다(맨 뒤)
+    return out;
+  }
+  function closeOrder() {
+    sheetClose($('#orderSheet'));
+    if (!orderTouched) return;
+    orderTouched = false;
+    var d = getDay(selDate), r = routineOfDay(d);
+    if (!r) { toast('오늘 운동 순서를 바꿨소'); return; }
+    var plan = routineFromToday(d, r), key = function (a) { return a.map(function (it) { return normEx(it.ex); }).join('|'); };
+    if (key(plan) === key(r.items)) { toast('오늘 운동 순서를 바꿨소'); return; }
+    var rid = r.id;
+    askConfirm('‘' + r.name + '’ 루틴에도 이 순서와 오늘 추가한 운동을 반영할까요?\n‘오늘만’을 누르면 오늘 운동에만 적용되오.', '루틴에도 저장', function () {
+      var rr = (S.settings.routines || []).filter(function (x) { return x.id === rid; })[0]; if (!rr) return;
+      rr.items = routineFromToday(getDay(selDate), rr); persistSettings(); renderAll(); toast('루틴에 순서를 반영했소');
+    }, '오늘만');
+  }
   var previewRoutineId = null;
   function startRoutine(rid) {
     previewRoutineId = rid;
@@ -2003,7 +2077,7 @@ body.typing{padding-bottom:46vh}
   /* routine editor */
   var ed = null;
   function sheetOpen(el) { el.hidden = false; document.body.classList.add('noscroll'); el.scrollTop = 0; }
-  function sheetClose(el) { el.hidden = true; if ($('#editor').hidden && $('#picker').hidden && $('#calSheet').hidden && $('#routineSwap').hidden && $('#routinePreview').hidden && $('#workoutTimeAdd').hidden) document.body.classList.remove('noscroll'); }
+  function sheetClose(el) { el.hidden = true; if ($('#editor').hidden && $('#picker').hidden && $('#calSheet').hidden && $('#routineSwap').hidden && $('#routinePreview').hidden && $('#workoutTimeAdd').hidden && $('#orderSheet').hidden) document.body.classList.remove('noscroll'); }
   function openEditor(id, preset) {
     var r = id ? (S.settings.routines || []).filter(function (x) { return x.id === id; })[0] : null;
     ed = r ? clone(r) : preset ? { id: null, name: preset.name, items: clone(preset.items) } : { id: null, name: '', items: [] };
@@ -3833,6 +3907,10 @@ body.typing{padding-bottom:46vh}
     else if (act === 'rt-del') deleteRoutine(id);
     else if (act === 'lib-open') openPicker('browse');
     else if (act === 'wo-add') openPicker('workout');
+    else if (act === 'wo-order') openOrder();
+    else if (act === 'ord-close') closeOrder();
+    else if (act === 'ord-up') moveExercise(a.getAttribute('data-key'), -1);
+    else if (act === 'ord-down') moveExercise(a.getAttribute('data-key'), 1);
     else if (act === 'wo-time-open') { $('#wtName').value = '러닝'; $('#wtSets').value = '1'; $('#wtMinutes').value = '10'; $('#wtSeconds').value = '0'; sheetOpen($('#workoutTimeAdd')); $('#wtName').focus(); }
     else if (act === 'wo-time-cancel') sheetClose($('#workoutTimeAdd'));
     else if (act === 'wo-time-add') { var nm = $('#wtName').value.trim(), sn = Math.max(1, Math.min(10, +$('#wtSets').value || 1)), mins = Math.max(0, Math.min(60, +$('#wtMinutes').value || 0)), secs = Math.max(0, Math.min(59, +$('#wtSeconds').value || 0)), duration = Math.max(5, Math.min(3600, mins * 60 + secs)); if (!nm) { toast('운동 이름을 입력해 주시오'); $('#wtName').focus(); return; } if (getDay(selDate).sets.some(function(x){ return normEx(x.ex) === normEx(nm); })) { toast('오늘 운동에 이미 있는 운동이오'); return; } var libItem = libFind(nm), muscle = libItem ? libItem.m : '하체'; if (mutate(selDate, function(dd){ makeSetsFor({ex:nm,m:muscle,n:sn,mode:'time',durationSec:duration},selDate).forEach(function(x){dd.sets.push(x);}); })) { sheetClose($('#workoutTimeAdd')); renderLog(); toast(nm + ' 시간 운동을 추가했소'); } }
@@ -3901,7 +3979,7 @@ body.typing{padding-bottom:46vh}
   window.__nativeBack = function () {
     var was = homeBackAt; homeBackAt = 0;
     var ask = $('#askModal'); if (ask && !ask.hidden) { askClose(false); return true; }
-    var order = ['picker', 'workoutTimeAdd', 'routineSwap', 'routinePreview', 'calSheet', 'editor'];
+    var order = ['picker', 'workoutTimeAdd', 'orderSheet', 'routineSwap', 'routinePreview', 'calSheet', 'editor'];
     for (var i = 0; i < order.length; i++) {
       var sh = document.getElementById(order[i]);
       if (sh && !sh.hidden) { var cb = sh.querySelector('.sheet-top button'); if (cb) cb.click(); else sheetClose(sh); return true; }

@@ -466,6 +466,9 @@ input[type=text],input[type=number],input[type=password],textarea{background:var
 /* 하단 운동 완료 바 */
 .wo-actions{margin-top:12px}
 .ordrow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.ordgrip{flex:none;width:36px;height:44px;display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--ink3);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.ordrow.drag{position:relative;z-index:3;background:var(--surface);box-shadow:0 6px 18px rgba(0,0,0,.18);border-radius:10px}
+.ordrow.shift{transition:transform .15s}
 .ordrow .on{flex:none;width:24px;text-align:center;font-family:var(--font-num);color:var(--ink3)}
 .ordrow .tx{flex:1;min-width:0}
 .ordrow .tx b{display:block;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -909,7 +912,7 @@ body.typing{padding-bottom:46vh}
       <h2 id="orderTitle">운동 순서 바꾸기</h2>
       <span class="spacer"></span>
     </div>
-    <p class="note">▲▼를 누르면 바로 오늘 운동 순서에 반영되오. 다 옮기고 ‘완료’를 누르면 루틴에도 저장할지 묻겠소.</p>
+    <p class="note">▲▼를 누르면 바로 오늘 운동 순서에 반영되오. ☰를 끌어서도 옮길 수 있소. 다 옮기고 ‘완료’를 누르면 루틴에도 저장할지 묻겠소.</p>
     <div id="orderList"></div>
   </div>
 </div>
@@ -1788,7 +1791,7 @@ body.typing{padding-bottom:46vh}
     var d = getDay(selDate), gs = groupsOf(d);
     $('#orderList').innerHTML = gs.map(function (g, i) {
       var f = g.sets[0], dn = g.sets.filter(isDone).length, k = esc(g.key);
-      return '<div class="ordrow"><span class="on">' + (i + 1) + '</span><div class="tx"><b>' + esc(f.ex) + '</b><span>' + dn + '/' + g.sets.length + '세트' + (dn === g.sets.length ? ' · 완료' : '') + '</span></div>' +
+      return '<div class="ordrow" data-key="' + k + '"><span class="ordgrip" aria-label="끌어서 이동">☰</span><span class="on">' + (i + 1) + '</span><div class="tx"><b>' + esc(f.ex) + '</b><span>' + dn + '/' + g.sets.length + '세트' + (dn === g.sets.length ? ' · 완료' : '') + '</span></div>' +
         '<button type="button" class="ordbtn" data-act="ord-up" data-key="' + k + '" aria-label="' + esc(f.ex) + ' 위로"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
         '<button type="button" class="ordbtn" data-act="ord-down" data-key="' + k + '" aria-label="' + esc(f.ex) + ' 아래로"' + (i === gs.length - 1 ? ' disabled' : '') + '>▼</button></div>';
     }).join('') || '<p class="note">오늘 종목이 없소.</p>';
@@ -1804,6 +1807,49 @@ body.typing{padding-bottom:46vh}
     if (moved) orderTouched = true;
     renderOrder();
   }
+  function moveExerciseTo(key, to) {
+    var moved = false;
+    mutate(selDate, function (d) {
+      var gs = groupsOf(d), i = -1; gs.forEach(function (g, n) { if (g.key === key) i = n; });
+      if (i < 0 || to < 0 || to >= gs.length || to === i) return;
+      var g = gs.splice(i, 1)[0]; gs.splice(to, 0, g); moved = true;
+      d.sets = [].concat.apply([], gs.map(function (x) { return x.sets; }));
+    });
+    if (moved) orderTouched = true;
+    renderOrder();
+  }
+  (function () {
+    var drag = null;
+    function rows() { return [].slice.call(document.querySelectorAll('#orderList .ordrow')); }
+    document.addEventListener('pointerdown', function (e) {
+      var grip = e.target.closest && e.target.closest('.ordgrip'); if (!grip) return;
+      var row = grip.closest('.ordrow'), rs = rows(), rects = rs.map(function (r) { return r.getBoundingClientRect(); }), from = rs.indexOf(row);
+      drag = { row: row, rs: rs, rects: rects, from: from, to: from, y0: e.clientY, id: e.pointerId, key: row.getAttribute('data-key') };
+      try { grip.setPointerCapture(e.pointerId); } catch (x) {}
+      row.classList.add('drag'); rs.forEach(function (r) { if (r !== row) r.classList.add('shift'); });
+      e.preventDefault();
+    });
+    document.addEventListener('pointermove', function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var dy = e.clientY - drag.y0, h = drag.rects[drag.from].height, cy = drag.rects[drag.from].top + h / 2 + dy, to = drag.from;
+      to = 0; drag.rects.forEach(function (r, i) { if (cy >= r.top + r.height / 2) to = i; });
+      drag.to = to; drag.row.style.transform = 'translateY(' + dy + 'px)';
+      drag.rs.forEach(function (r, i) {
+        if (r === drag.row) return;
+        var sh = 0; if (drag.from < to && i > drag.from && i <= to) sh = -h; else if (drag.from > to && i < drag.from && i >= to) sh = h;
+        r.style.transform = sh ? 'translateY(' + sh + 'px)' : '';
+      });
+      var sc = $('#orderSheet'); if (sc) { var b = sc.getBoundingClientRect(); if (e.clientY > b.bottom - 60) sc.scrollTop += 12; else if (e.clientY < b.top + 70) sc.scrollTop -= 12; }
+      e.preventDefault();
+    });
+    function end(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var d = drag; drag = null;
+      d.rs.forEach(function (r) { r.style.transform = ''; r.classList.remove('drag', 'shift'); });
+      if (e.type !== 'pointercancel' && d.to !== d.from) moveExerciseTo(d.key, d.to);
+    }
+    document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+  })();
   function routineFromToday(d, r) {
     var byEx = {}, have = {}, out;
     r.items.forEach(function (it) { byEx[normEx(it.ex)] = it; });

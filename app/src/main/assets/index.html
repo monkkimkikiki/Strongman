@@ -645,6 +645,22 @@ input[type=number]{font-variant-numeric:tabular-nums}
 @keyframes sealStamp{0%{transform:scale(1.7) rotate(-9deg);opacity:0;background:var(--seal);border-color:var(--seal)}50%{transform:scale(.93) rotate(1deg);opacity:1;background:var(--seal);border-color:var(--seal)}100%{transform:none;background:var(--accent);border-color:var(--accent)}}
 .ck.stamp{animation:sealStamp .34s cubic-bezier(.2,.9,.2,1) both}
 @media (prefers-reduced-motion:reduce){.ck.stamp{animation:none}.btn,.ck,.mini,.chip,.qchip,.mchip,.ordbtn{transition:none}}
+
+/* ===== v1.79 — 접힌 종목 목록 / 종목별 메뉴 ===== */
+.grp.card.exrow{padding:0 0 12px;margin-top:0}
+.exrow-btn{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:60px;padding:8px 2px;border:0;background:transparent;text-align:left;color:var(--ink);cursor:pointer}
+.exrow .xt{display:flex;flex-direction:column;min-width:0}
+.exrow .xn{font-family:var(--font-brush);font-weight:400;font-size:24px;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exrow .xm{font-style:normal;font-size:13px;color:var(--star);margin-right:6px}
+.exrow .xs{font-size:12.5px;color:var(--ink3);margin-top:1px}
+.xst{flex:none;font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;border:1px solid var(--line2);color:var(--ink3);background:var(--surface2)}
+.xst.g{background:var(--good-wash);color:var(--good);border-color:transparent}.xst.p{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}.xst.s{background:transparent;border-style:dashed}
+.grp.card.exrow.dn .xn{color:var(--ink2)}.grp.card.exrow.skip{opacity:.5}.grp.card.exrow.skip .xn{text-decoration:line-through;text-decoration-thickness:1px}
+.grp{scroll-margin-top:calc(var(--stickH,0px) + 54px)}
+.exmore{font-size:22px;line-height:1}
+#exMenuList{display:flex;flex-direction:column}
+.exm{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:52px;justify-content:center;padding:10px 4px;border:0;border-top:1px solid var(--line);background:transparent;font-size:16px;color:var(--ink);text-align:left}
+.exm:first-child{border-top:0}.exm small{font-size:12.5px;color:var(--ink3);font-weight:400}.exm.danger{color:var(--danger)}
 </style>
 
 <div class="app">
@@ -918,6 +934,13 @@ input[type=number]{font-variant-numeric:tabular-nums}
     <div id="routinePreviewContent" class="tab"></div>
   </div>
   <div class="sheet-foot" id="routinePreviewActions"></div>
+</div>
+
+<div class="sheet" id="exMenu" role="dialog" aria-modal="true" aria-labelledby="exMenuTitle" hidden>
+  <div class="sheet-in">
+    <div class="sheet-top"><button type="button" class="chip" data-act="exm-close">닫기</button><h2 id="exMenuTitle"></h2><span class="spacer"></span></div>
+    <div id="exMenuList"></div>
+  </div>
 </div>
 
 <div class="sheet" id="orderSheet" role="dialog" aria-modal="true" aria-labelledby="orderTitle" hidden>
@@ -1403,7 +1426,7 @@ input[type=number]{font-variant-numeric:tabular-nums}
   }
   function askClose(yes) {
     var cb = askCb; askCb = null; $('#askModal').hidden = true;
-    if ($('#editor').hidden && $('#picker').hidden && $('#calSheet').hidden && $('#routineSwap').hidden && $('#routinePreview').hidden && $('#workoutTimeAdd').hidden && $('#orderSheet').hidden) document.body.classList.remove('noscroll');
+    if ($('#editor').hidden && $('#picker').hidden && $('#calSheet').hidden && $('#routineSwap').hidden && $('#routinePreview').hidden && $('#workoutTimeAdd').hidden && $('#orderSheet').hidden && $('#exMenu').hidden) document.body.classList.remove('noscroll');
     if (yes && cb) cb();
   }
   document.addEventListener('click', function (e) {
@@ -1414,7 +1437,7 @@ input[type=number]{font-variant-numeric:tabular-nums}
     var dt = selDate, d = getDay(dt);
     if (!d.sets.length) { toast('먼저 운동 종목을 추가해 주시오'); return; }
     if (d.workoutEndedAt) { coachUI.dayKey = dt; coachUI.day = true; renderCoach(); toast('이미 종료한 운동이오'); return; }
-    var done = d.sets.filter(isDone).length, left = d.sets.length - done;
+    var actF = activeSets(d), done = actF.filter(isDone).length, left = actF.length - done;
     var msg = left > 0
       ? '아직 완료하지 않은 세트가 ' + left + '개 있소.\n미완료 세트는 제외하고 운동을 종료하겠소?'
       : '오늘 운동을 종료하고 운동 평가를 확인하겠소?';
@@ -1476,9 +1499,9 @@ input[type=number]{font-variant-numeric:tabular-nums}
       return;
     }
     if (d.workoutEndedAt) { renderEndedTop(d, head, foot); return; }
-    var done = d.sets.filter(isDone), vol = done.reduce(function (a, s) { return a + s.w * s.r; }, 0), pct = done.length / d.sets.length * 100;
-    head.innerHTML = '<div class="card"><div class="phead"><div class="ptitle-wrap"><svg class="wo-ico" viewBox="0 0 38 26" aria-hidden="true" stroke-width="2.6" stroke-linecap="round"><path d="M4 8v10M9 5v16M34 8v10M29 5v16M9 13h20"/></svg><div style="min-width:0"><div class="ptitle">' + esc(d.routine || (selDate === today() ? '오늘 운동' : fmtShort(selDate) + ' 운동')) + '</div><div class="psub">볼륨 ' + nf(vol) + 'kg 완료</div></div></div><div class="pnum">' + done.length + '<small> / ' + d.sets.length + '세트</small></div></div>' +
-      '<div class="meter" role="meter" aria-label="완료한 세트" aria-valuemin="0" aria-valuemax="' + d.sets.length + '" aria-valuenow="' + done.length + '"><i style="width:' + pct.toFixed(1) + '%"></i></div></div>';
+    var act = activeSets(d), skn = groupsOf(d).filter(function (g) { return isSkippedKey(d, g.key); }).length, done = act.filter(isDone), vol = done.reduce(function (a, s) { return a + s.w * s.r; }, 0), pct = act.length ? done.length / act.length * 100 : 0;
+    head.innerHTML = '<div class="card"><div class="phead"><div class="ptitle-wrap"><svg class="wo-ico" viewBox="0 0 38 26" aria-hidden="true" stroke-width="2.6" stroke-linecap="round"><path d="M4 8v10M9 5v16M34 8v10M29 5v16M9 13h20"/></svg><div style="min-width:0"><div class="ptitle">' + esc(d.routine || (selDate === today() ? '오늘 운동' : fmtShort(selDate) + ' 운동')) + '</div><div class="psub">볼륨 ' + nf(vol) + 'kg 완료' + (skn ? ' · 오늘 건너뜀 ' + skn + '종목' : '') + '</div></div></div><div class="pnum">' + done.length + '<small> / ' + act.length + '세트</small></div></div>' +
+      '<div class="meter" role="meter" aria-label="완료한 세트" aria-valuemin="0" aria-valuemax="' + act.length + '" aria-valuenow="' + done.length + '"><i style="width:' + pct.toFixed(1) + '%"></i></div></div>';
     foot.innerHTML = '<div class="row wo-actions"><button type="button" class="btn" data-act="wo-add">종목 추가</button><button type="button" class="btn" data-act="wo-time-open">시간 운동 추가</button><button type="button" class="btn" data-act="wo-change">루틴 변경</button><button type="button" class="btn" data-act="wo-order">순서 바꾸기</button></div>' + (d.workoutEndedAt ? '<div class="notice" style="margin-top:10px">' + esc(fmtShort(selDate)) + ' 운동 종료 · 평가가 저장됐소</div><button type="button" class="btn" style="margin-top:8px" data-act="wo-review">운동 평가 다시 보기</button>' : '<div class="finbar"><div class="fin-tx"><b>오늘도 수고했소!</b><span>꾸준함이 진짜 근육을 만드오.</span></div><button type="button" class="btn primary" data-act="wo-finish">✓ 운동 완료</button></div>');
   }
 
@@ -1532,6 +1555,7 @@ input[type=number]{font-variant-numeric:tabular-nums}
     saveBookmarks(list); renderWoList();
   }
   function jumpToBookmarkedExercise(key) {
+    if (openEx !== key) { openEx = key; if (!inRowFocus()) renderWoList(); }
     var cards = $$('#todayList [data-exercise]'), target = null;
     for (var i = 0; i < cards.length; i++) {
       if (cards[i].getAttribute('data-exercise') === key) { target = cards[i]; break; }
@@ -1578,6 +1602,7 @@ input[type=number]{font-variant-numeric:tabular-nums}
     var bookmarks = dayBookmarks();
     if (!gs.length || d.workoutEndedAt) { $('#todayList').innerHTML = ''; renderBmFloat(gs, []); return; }
     var bookmarkRail = ''; renderBmFloat(gs, bookmarks);
+    gs = gs.filter(function (g) { return !isSkippedKey(d, g.key) || g.key === openEx; }).concat(gs.filter(function (g) { return isSkippedKey(d, g.key) && g.key !== openEx; }));
     $('#todayList').innerHTML = bookmarkRail + gs.map(function (g) {
       var first = g.sets[0], timed = first.mode === 'time', ls = lastSession(first.ex, selDate), bookmarked = bookmarks.indexOf(g.key) >= 0;
       var lastInfo = !ls ? '이전 완료 기록이 없소.' : '지난 운동 · ' + fmtShort(ls.date) + ' · ' + ls.sets.slice(0, 5).map(function (s) { return s.mode === 'time' ? mmss(s.s || s.targetSec || 0) : fw(s.w) + 'kg × ' + s.r + '회'; }).join(' / ') + (ls.sets.length > 5 ? ' 외 ' + (ls.sets.length - 5) + '세트' : '');
@@ -1588,8 +1613,14 @@ input[type=number]{font-variant-numeric:tabular-nums}
       var lk = libFind(first.ex), groupWeight = first.groupWeight == null ? editableWeightSet.w : first.groupWeight, weightLocked = !!first.weightLocked;
       var weightHtml = timed ? '' : '<div class="group-weight-line"><label>전체 무게</label><button type="button" class="gw-stp" data-gw-step="-2.5" data-gw-key="' + esc(g.key) + '" aria-label="무게 2.5kg 줄이기">−</button><input type="number" inputmode="decimal" step="0.5" min="0" data-group-weight="' + esc(g.key) + '" value="' + fw(groupWeight) + '" aria-label="' + esc(first.ex) + ' 전체 세트 무게(kg)"><button type="button" class="gw-stp" data-gw-step="2.5" data-gw-key="' + esc(g.key) + '" aria-label="무게 2.5kg 늘리기">+</button><button type="button" class="weight-lock-mini ' + (weightLocked ? 'is-locked' : 'is-unlocked') + '" data-weight-lock="' + esc(g.key) + '" aria-pressed="' + weightLocked + '">' + LOCK_GLYPH + '</button></div>';
       var modeIcon = timed ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6h12M6 18h12M8 6v3m8-3v3M8 15v3m8-3v3M12 9v6"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9v6m-3-4v2m18-2v2m-3-4v6M6 12h12"/></svg>';
+      var gdone = g.sets.filter(isDone).length, skipped = isSkippedKey(d, g.key);
+      if (g.key !== openEx) {
+        var stc = skipped ? 's' : gdone === g.sets.length ? 'g' : gdone > 0 ? 'p' : 'w', stt = skipped ? '건너뜀' : gdone === g.sets.length ? '완료 ✓' : gdone > 0 ? '진행 중' : '대기 ⌄';
+        var sub = skipped ? '오늘은 건너뜀' : gdone + '/' + g.sets.length + ' · ' + (ls ? '지난번 ' + (timed ? ls.sets.length + '세트' : fw(ls.sets[0].w) + 'kg × ' + ls.sets[0].r) : '이전 기록 없음');
+        return '<article class="card grp exrow ' + (skipped ? 'skip' : gdone === g.sets.length ? 'dn' : gdone > 0 ? 'cur' : '') + '" data-exercise="' + esc(g.key) + '"><button type="button" class="exrow-btn" data-exopen="' + esc(g.key) + '" aria-label="' + esc(first.ex) + ' 펼치기"><span class="xt"><b class="xn">' + (bookmarked ? '<i class="xm">◆</i>' : '') + esc(first.ex) + '</b><span class="xs">' + esc(sub) + '</span></span><span class="xst ' + stc + '">' + stt + '</span></button></article>';
+      }
       return '<article class="card grp" data-exercise="' + esc(g.key) + '"><header><div class="tt"><div class="grp-title-line"><h3>' + esc(first.ex) + '</h3><button type="button" class="exinfo-btn" data-exinfo aria-expanded="false" aria-label="이전 운동 기록 보기">!</button></div><div class="meta"><span class="tag">' + esc(first.m) + '</span>' + (lk ? '<span class="tag">' + esc(lk.eq) + '</span>' : '') + '<button type="button" class="tag ytlink" data-exyt="' + esc(first.ex) + '" aria-label="' + esc(first.ex) + ' 자세 영상 찾아보기(유튜브)">▶ 영상</button>' + (timed ? '<span class="tag">시간 운동 · 세트당 ' + mmss(first.targetSec || 60) + '</span>' : '') + '</div>' + weightHtml + lastLine + '<div class="exercise-info" hidden>' + esc(lastInfo) + '</div></div>' +
-        '<button type="button" class="bookmark-toggle ' + (bookmarked ? 'is-marked' : '') + '" data-bookmark-toggle="' + esc(g.key) + '" aria-pressed="' + bookmarked + '" aria-label="' + (bookmarked ? '책갈피 해제' : '이 종목 책갈피') + '" title="' + (bookmarked ? '책갈피 해제' : '책갈피에 표시') + '">' + (bookmarked ? '◆' : '◇') + '</button><button type="button" class="mode-icon" data-exmode="' + esc(g.key) + '" aria-label="' + (timed ? '횟수 운동으로 전환' : '시간 운동으로 전환') + '" title="' + (timed ? '횟수 운동으로 전환' : '시간 운동으로 전환') + '">' + modeIcon + '</button><button type="button" class="x" data-exswap="' + esc(g.key) + '" aria-label="' + esc(first.ex) + ' 다른 운동으로 바꾸기">⇄</button><button type="button" class="x" data-exdel="' + esc(g.key) + '" aria-label="' + esc(first.ex) + ' 종목 삭제">×</button></header>' +
+        '<button type="button" class="bookmark-toggle ' + (bookmarked ? 'is-marked' : '') + '" data-bookmark-toggle="' + esc(g.key) + '" aria-pressed="' + bookmarked + '" aria-label="' + (bookmarked ? '책갈피 해제' : '이 종목 책갈피') + '" title="' + (bookmarked ? '책갈피 해제' : '책갈피에 표시') + '">' + (bookmarked ? '◆' : '◇') + '</button><button type="button" class="x exmore" data-exmenu="' + esc(g.key) + '" aria-label="' + esc(first.ex) + ' 더보기 메뉴">⋯</button><button type="button" class="x" data-excollapse="' + esc(g.key) + '" aria-label="' + esc(first.ex) + ' 접기">⌃</button></header>' +
         '<ul class="sets"><li class="shead">' + (timed ? '<span></span><span>분</span><span>초</span><span>타이머</span><span></span>' : '<span></span><span>kg</span><span></span><span>횟수</span><span>시간</span><span></span>') + '</li>' +
         g.sets.map(function (s, i) {
           var dn = isDone(s), timing = T.phase === 'set' && T.setId === s.id, cell;
@@ -1797,6 +1828,42 @@ input[type=number]{font-variant-numeric:tabular-nums}
     if (ok) toast(added ? added + '종목을 추가했소' + (skipped ? ' (이미 있는 ' + skipped + '종목은 건너뜀)' : '') : '이미 있는 종목이오');
   }
   /* ---------- 운동 중 순서 바꾸기: 바로 오늘 운동에 반영, 끝나면 루틴에도 저장할지 묻는다 ---------- */
+  /* ---------- 접힌 종목 목록 · 종목별 ⋯ 메뉴 · 오늘은 건너뜀 ---------- */
+  var openEx = null, exMenuKey = null;
+  function isSkippedKey(d, k) { return (d.skip || []).indexOf(k) >= 0; }
+  function activeSets(d) { return d.sets.filter(function (s) { return !isSkippedKey(d, normEx(s.ex)); }); }
+  function openExercise(key, noScroll) {
+    openEx = key;
+    if (!inRowFocus()) renderWoList(); else listDirty = true;
+    if (noScroll) return;
+    var el = $('#todayList [data-exercise="' + key + '"]');
+    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('nav-focus'); setTimeout(function () { el.classList.remove('nav-focus'); }, 1200); }
+  }
+  function openExMenu(key) {
+    var d = getDay(selDate), g = groupsOf(d).filter(function (x) { return x.key === key; })[0]; if (!g) return;
+    exMenuKey = key; var first = g.sets[0], timed = first.mode === 'time', marked = dayBookmarks().indexOf(key) >= 0, sk = isSkippedKey(d, key);
+    $('#exMenuTitle').textContent = first.ex;
+    $('#exMenuList').innerHTML =
+      '<button type="button" class="exm" data-act="exm-fav">' + (marked ? '◆ 즐겨찾기 해제' : '◇ 즐겨찾기에 추가') + '</button>' +
+      '<button type="button" class="exm" data-act="exm-skip"><b>' + (sk ? '오늘 다시 하기' : '오늘은 건너뜀') + '</b><small>' + (sk ? '진행률에 다시 포함하오' : '진행률에서 빼고 목록 아래에 흐리게 두오') + '</small></button>' +
+      '<button type="button" class="exm" data-act="exm-mode">' + (timed ? '횟수 운동으로 바꾸기' : '시간 운동으로 바꾸기') + '</button>' +
+      '<button type="button" class="exm" data-act="exm-swap">다른 종목으로 교체</button>' +
+      '<button type="button" class="exm danger" data-act="exm-del">오늘 기록에서 삭제</button>';
+    sheetOpen($('#exMenu'));
+  }
+  function exMenuDo(act) {
+    var key = exMenuKey; sheetClose($('#exMenu')); if (!key) return;
+    if (act === 'exm-fav') toggleExerciseBookmark(key);
+    else if (act === 'exm-skip') {
+      var nowSkip = false;
+      if (!isSkippedKey(getDay(selDate), key) && openEx === key) openEx = null;
+      mutate(selDate, function (d) { var a = d.skip || []; var i = a.indexOf(key); if (i >= 0) a.splice(i, 1); else { a.push(key); nowSkip = true; } d.skip = a; });
+      toast(nowSkip ? '오늘은 건너뛰겠소' : '다시 오늘 운동에 넣었소');
+    }
+    else if (act === 'exm-mode') toggleWorkoutExerciseMode(key);
+    else if (act === 'exm-swap') openPicker('swap-workout', key);
+    else if (act === 'exm-del') delExercise(key);
+  }
   var orderTouched = false;
   function routineOfDay(d) {
     var R = S.settings.routines || [];
@@ -2018,6 +2085,9 @@ input[type=number]{font-variant-numeric:tabular-nums}
     }
     else if (t.hasAttribute('data-sadd')) addSetTo(t.getAttribute('data-sadd'));
     else if (t.hasAttribute('data-sdel')) delLastSet(t.getAttribute('data-sdel'));
+    else if (t.hasAttribute('data-exopen')) openExercise(t.getAttribute('data-exopen'));
+    else if (t.hasAttribute('data-excollapse')) { openEx = null; renderWoList(); }
+    else if (t.hasAttribute('data-exmenu')) openExMenu(t.getAttribute('data-exmenu'));
     else if (t.hasAttribute('data-exdel')) delExercise(t.getAttribute('data-exdel'));
     else if (t.hasAttribute('data-exyt')) openExternal('https://www.youtube.com/results?search_query=' + encodeURIComponent(t.getAttribute('data-exyt') + ' 운동 자세 방법'));
     else if (t.hasAttribute('data-exmode')) toggleWorkoutExerciseMode(t.getAttribute('data-exmode'));
@@ -2139,7 +2209,7 @@ input[type=number]{font-variant-numeric:tabular-nums}
   /* routine editor */
   var ed = null;
   function sheetOpen(el) { el.hidden = false; document.body.classList.add('noscroll'); el.scrollTop = 0; }
-  function sheetClose(el) { el.hidden = true; if ($('#editor').hidden && $('#picker').hidden && $('#calSheet').hidden && $('#routineSwap').hidden && $('#routinePreview').hidden && $('#workoutTimeAdd').hidden && $('#orderSheet').hidden) document.body.classList.remove('noscroll'); }
+  function sheetClose(el) { el.hidden = true; if ($('#editor').hidden && $('#picker').hidden && $('#calSheet').hidden && $('#routineSwap').hidden && $('#routinePreview').hidden && $('#workoutTimeAdd').hidden && $('#orderSheet').hidden && $('#exMenu').hidden) document.body.classList.remove('noscroll'); }
   function openEditor(id, preset) {
     var r = id ? (S.settings.routines || []).filter(function (x) { return x.id === id; })[0] : null;
     ed = r ? clone(r) : preset ? { id: null, name: preset.name, items: clone(preset.items) } : { id: null, name: '', items: [] };
@@ -3971,6 +4041,8 @@ input[type=number]{font-variant-numeric:tabular-nums}
     else if (act === 'wo-add') openPicker('workout');
     else if (act === 'wo-order') openOrder();
     else if (act === 'ord-close') closeOrder();
+    else if (act === 'exm-close') sheetClose($('#exMenu'));
+    else if (act.indexOf('exm-') === 0) exMenuDo(act);
     else if (act === 'ord-up') moveExercise(a.getAttribute('data-key'), -1);
     else if (act === 'ord-down') moveExercise(a.getAttribute('data-key'), 1);
     else if (act === 'wo-time-open') { $('#wtName').value = '러닝'; $('#wtSets').value = '1'; $('#wtMinutes').value = '10'; $('#wtSeconds').value = '0'; sheetOpen($('#workoutTimeAdd')); $('#wtName').focus(); }
@@ -4041,7 +4113,7 @@ input[type=number]{font-variant-numeric:tabular-nums}
   window.__nativeBack = function () {
     var was = homeBackAt; homeBackAt = 0;
     var ask = $('#askModal'); if (ask && !ask.hidden) { askClose(false); return true; }
-    var order = ['picker', 'workoutTimeAdd', 'orderSheet', 'routineSwap', 'routinePreview', 'calSheet', 'editor'];
+    var order = ['picker', 'workoutTimeAdd', 'exMenu', 'orderSheet', 'routineSwap', 'routinePreview', 'calSheet', 'editor'];
     for (var i = 0; i < order.length; i++) {
       var sh = document.getElementById(order[i]);
       if (sh && !sh.hidden) { var cb = sh.querySelector('.sheet-top button'); if (cb) cb.click(); else sheetClose(sh); return true; }

@@ -1371,18 +1371,32 @@ input[type=number]{font-variant-numeric:tabular-nums}
   window.addEventListener('scroll', function () { clearTimeout(viewSaveT); viewSaveT = setTimeout(saveView, 400); }, { passive: true });
 
   /* ---------- workout tab ---------- */
-  function lastSession(ex, before) {
+  // 지난 기록은 "같은 방식의 날"끼리 이어 쓴다: 목표 횟수가 비슷한 기록(고반복/적정중량 구분) → 같은 루틴 → 최근 순.
+  function exCtx(d, ex) {
+    var r = d ? routineOfDay(d) : null, k = normEx(ex);
+    var it = r ? r.items.filter(function (x) { return normEx(x.ex) === k; })[0] : null;
+    return { rid: (d && d.routineId) || (r && r.id) || null, rname: (d && d.routine) || (r && r.name) || null, r: it && it.mode !== 'time' ? (+it.r || 0) : 0 };
+  }
+  function lastSession(ex, before, ctx) {
     var k = normEx(ex); if (!k) return null;
-    var ds = Object.keys(S.days).filter(function (d) { return d < before; }).sort().reverse();
+    var ds = Object.keys(S.days).filter(function (d) { return d < before; }).sort().reverse(), cand = [];
     for (var i = 0; i < ds.length; i++) {
       var ss = S.days[ds[i]].sets.filter(function (s) { return normEx(s.ex) === k && isDone(s); });
-      if (ss.length) return { date: ds[i], sets: ss };
+      if (ss.length) cand.push({ date: ds[i], sets: ss, day: S.days[ds[i]] });
     }
-    return null;
+    if (!cand.length) return null;
+    function medR(c) { var rs = c.sets.filter(function (s) { return s.mode !== 'time'; }).map(function (s) { return +s.r || 0; }).sort(function (a, b) { return a - b; }); return rs.length ? rs[rs.length >> 1] : 0; }
+    function sameRt(c) { return !!ctx && ((ctx.rid && c.day.routineId === ctx.rid) || (ctx.rname && c.day.routine === ctx.rname)); }
+    var tgt = ctx && ctx.r ? ctx.r : 0;
+    function inBand(c) { if (!tgt) return true; var m = medR(c); return !m || (m >= tgt * 0.6 && m <= tgt * 1.4); }
+    var pick = cand.filter(function (c) { return inBand(c) && sameRt(c); })[0] || cand.filter(inBand)[0];
+    var band = true;
+    if (!pick) { band = false; pick = cand.filter(sameRt)[0] || cand[0]; }
+    return { date: pick.date, sets: pick.sets, band: band };
   }
   // 지난 세션의 남긴 여유(RIR)로 다음 중량을 제안한다. 여유 기록이 없으면 제안하지 않는다.
-  function suggestNext(ex, before) {
-    var ls = lastSession(ex, before); if (!ls) return null;
+  function suggestNext(ex, before, ctx) {
+    var ls = lastSession(ex, before, ctx); if (!ls) return null;
     var reps = ls.sets.filter(function (s) { return s.mode !== 'time'; }); if (!reps.length) return null;
     var rirs = reps.map(function (s) { return s.rir; }).filter(function (v) { return v != null; });
     if (!rirs.length) return null;
@@ -1392,11 +1406,12 @@ input[type=number]{font-variant-numeric:tabular-nums}
     var add = avg >= 3 ? 5 : avg >= 2 ? 2.5 : 0;
     return add ? { label: fw(top + add) + 'kg (+' + add + ')' } : { label: fw(top) + 'kg 유지' };
   }
-  function makeSetsFor(item, dt) {
-    var ls = lastSession(item.ex, dt), n = item.n || 3, out = [];
+  function makeSetsFor(item, dt, rt) {
+    var d0 = S.days[dt], rr = rt || (d0 ? routineOfDay(d0) : null);
+    var ls = lastSession(item.ex, dt, { rid: rr && rr.id, rname: rr && rr.name, r: item.mode === 'time' ? 0 : (+item.r || 0) }), n = item.n || 3, out = [];
     for (var i = 0; i < n; i++) {
       var ref = ls ? ls.sets[Math.min(i, ls.sets.length - 1)] : null;
-      out.push({ id: uid(), m: item.m, ex: item.ex, mode: item.mode === 'time' ? 'time' : 'reps', targetSec: item.mode === 'time' ? Math.max(5, +item.durationSec || 60) : null, w: ref ? ref.w : 0, r: item.mode === 'time' ? null : (ref ? ref.r : (item.r || 10)), s: null, done: false, t: Date.now() });
+      out.push({ id: uid(), m: item.m, ex: item.ex, mode: item.mode === 'time' ? 'time' : 'reps', targetSec: item.mode === 'time' ? Math.max(5, +item.durationSec || 60) : null, w: ref ? ref.w : 0, r: item.mode === 'time' ? null : (ref && ls.band !== false ? ref.r : (item.r || (ref ? ref.r : 10))), s: null, done: false, t: Date.now() });
     }
     return out;
   }
@@ -1604,11 +1619,11 @@ input[type=number]{font-variant-numeric:tabular-nums}
     var bookmarkRail = ''; renderBmFloat(gs, bookmarks);
     gs = gs.filter(function (g) { return !isSkippedKey(d, g.key) || g.key === openEx; }).concat(gs.filter(function (g) { return isSkippedKey(d, g.key) && g.key !== openEx; }));
     $('#todayList').innerHTML = bookmarkRail + gs.map(function (g) {
-      var first = g.sets[0], timed = first.mode === 'time', ls = lastSession(first.ex, selDate), bookmarked = bookmarks.indexOf(g.key) >= 0;
+      var first = g.sets[0], timed = first.mode === 'time', ls = lastSession(first.ex, selDate, exCtx(d, first.ex)), bookmarked = bookmarks.indexOf(g.key) >= 0;
       var lastInfo = !ls ? '이전 완료 기록이 없소.' : '지난 운동 · ' + fmtShort(ls.date) + ' · ' + ls.sets.slice(0, 5).map(function (s) { return s.mode === 'time' ? mmss(s.s || s.targetSec || 0) : fw(s.w) + 'kg × ' + s.r + '회'; }).join(' / ') + (ls.sets.length > 5 ? ' 외 ' + (ls.sets.length - 5) + '세트' : '');
       // The group-level weight control follows the first unfinished set, never a completed set.
       var editableWeightSet = g.sets.filter(function (x) { return !isDone(x); })[0] || first;
-      var sug = timed ? null : suggestNext(first.ex, selDate);
+      var sug = timed ? null : suggestNext(first.ex, selDate, exCtx(d, first.ex));
       var lastLine = !ls ? '' : '<div class="lastline">지난번 ' + fmtShort(ls.date) + ' · ' + (timed ? ls.sets.length + '세트' : ls.sets.slice(0, 4).map(function (s) { return fw(s.w) + '×' + s.r; }).join(' ') + (ls.sets.length > 4 ? ' …' : '')) + (sug ? ' · <b>제안 ' + sug.label + '</b>' : '') + '</div>';
       var lk = libFind(first.ex), groupWeight = first.groupWeight == null ? editableWeightSet.w : first.groupWeight, weightLocked = !!first.weightLocked;
       var weightHtml = timed ? '' : '<div class="group-weight-line"><label>전체 무게</label><button type="button" class="gw-stp" data-gw-step="-2.5" data-gw-key="' + esc(g.key) + '" aria-label="무게 2.5kg 줄이기">−</button><input type="number" inputmode="decimal" step="0.5" min="0" data-group-weight="' + esc(g.key) + '" value="' + fw(groupWeight) + '" aria-label="' + esc(first.ex) + ' 전체 세트 무게(kg)"><button type="button" class="gw-stp" data-gw-step="2.5" data-gw-key="' + esc(g.key) + '" aria-label="무게 2.5kg 늘리기">+</button><button type="button" class="weight-lock-mini ' + (weightLocked ? 'is-locked' : 'is-unlocked') + '" data-weight-lock="' + esc(g.key) + '" aria-pressed="' + weightLocked + '">' + LOCK_GLYPH + '</button></div>';
@@ -1992,7 +2007,7 @@ input[type=number]{font-variant-numeric:tabular-nums}
       var have = {}; d.sets.forEach(function (s) { have[normEx(s.ex)] = 1; });
       r.items.forEach(function (it) {
         if (have[normEx(it.ex)]) return;
-        makeSetsFor(it, dt).forEach(function (s) { d.sets.push(s); }); made++;
+        makeSetsFor(it, dt, r).forEach(function (s) { d.sets.push(s); }); made++;
       });
       if (!d.routine) d.routine = r.name;
       d.routineId = r.id;
@@ -2010,7 +2025,7 @@ input[type=number]{font-variant-numeric:tabular-nums}
       r.items.forEach(function (it) {
         var key = normEx(it.ex);
         if (have[key]) { skipped++; return; }
-        makeSetsFor(it, dt).forEach(function (set) { d.sets.push(set); });
+        makeSetsFor(it, dt, r).forEach(function (set) { d.sets.push(set); });
         have[key] = true;
         added++;
       });
@@ -2052,7 +2067,7 @@ input[type=number]{font-variant-numeric:tabular-nums}
     withUndo(r.name + ' 루틴으로 변경했소', dt, function (dd) {
       dd.sets = [];
       r.items.forEach(function (it) {
-        makeSetsFor(it, dt).forEach(function (set) { dd.sets.push(set); });
+        makeSetsFor(it, dt, r).forEach(function (set) { dd.sets.push(set); });
       });
       dd.routine = r.name;
       dd.routineId = r.id;
@@ -2509,7 +2524,7 @@ input[type=number]{font-variant-numeric:tabular-nums}
       var rest = (st.t - st.s * 1000 - prev.t) / 1000, want = restFor(prev.ex);
       if (rest > 5 && rest < 1500 && rest < want * 0.6) out.push(fb('warn', '휴식이 설정한 ' + want + '초보다 짧았소 (약 ' + Math.round(rest) + '초). 너무 짧게 쉬면 횟수가 떨어질 수 있소'));
     }
-    var ls = st.mode === 'time' ? null : lastSession(st.ex, dt);
+    var ls = st.mode === 'time' ? null : lastSession(st.ex, dt, exCtx(getDay(dt), st.ex));
     if (ls) {
       var ref = ls.sets[Math.min(idx, ls.sets.length - 1)];
       if (st.w > ref.w) out.push(fb('good', '지난번보다 무게가 ' + fw(st.w - ref.w) + 'kg 올랐소'));
